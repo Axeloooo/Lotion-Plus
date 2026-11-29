@@ -8,17 +8,26 @@ import uuid from "react-uuid";
 import NoteEditor from "./components/NoteEditor";
 import NotePreview from "./components/NotePreview";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { googleLogout, useGoogleLogin } from "@react-oauth/google";
-import axios from "axios";
+import { GoogleLogin, googleLogout } from "@react-oauth/google";
+import { decodeIdToken, isExpired } from "./auth";
+
+// Google ID token from the last sign-in, if it is still valid.
+const storedIdToken = () => {
+  localStorage.removeItem("user"); // access token stored by older versions
+  const token = localStorage.getItem("idToken");
+  if (token && !isExpired(decodeIdToken(token))) {
+    return token;
+  }
+  localStorage.removeItem("idToken");
+  return null;
+};
 
 function App() {
   const [sidebar, setSidebar] = useState(true);
   const [notes, setNotes] = useState([]);
   const [activeNote, setActiveNote] = useState(false);
-  const [user, setUser] = useState(
-    localStorage.user ? JSON.parse(localStorage.user) : null
-  );
-  const [profile, setProfile] = useState(null);
+  const [idToken, setIdToken] = useState(storedIdToken);
+  const profile = idToken ? decodeIdToken(idToken) : null;
 
   const options = {
     year: "numeric",
@@ -36,44 +45,41 @@ function App() {
     return formatted;
   };
 
-  useEffect(() => {
-    if (user) {
-      axios
-        .get(
-          `https://www.googleapis.com/oauth2/v1/userinfo?access_token=${user.access_token}`,
-          {
-            headers: {
-              Authorization: `Bearer ${user.access_token}`,
-              Accept: "application/json",
-            },
-          }
-        )
-        .then((res) => {
-          setProfile(res.data);
-        })
-        .catch((err) => console.log(err));
+  const logOut = () => {
+    googleLogout();
+    localStorage.removeItem("idToken");
+    setIdToken(null);
+    setNotes([]);
+  };
+
+  // The Lambdas identify the user from the verified ID token, not from any
+  // email in the URL. An expired or rejected token signs the user out.
+  const callLambda = async (url, options = {}) => {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+    if (res.status === 401) {
+      logOut();
     }
-  }, [user]);
+    return res;
+  };
 
   useEffect(() => {
-    if (user) {
+    if (idToken) {
       const fetchData = async () => {
-        const res = await fetch(
-          `${process.env.REACT_APP_GET_LAMBDA_URL}?email=${profile.email}`,
-          {
-            method: "GET",
-            headers: {
-              "Content-Type": "application/json",
-              "Access-Token": `${user.access_token}`,
-            },
-          }
-        );
-        const data = await res.json();
-        setNotes(data);
+        const res = await callLambda(process.env.REACT_APP_GET_LAMBDA_URL);
+        if (res.ok) {
+          setNotes(await res.json());
+        }
       };
       fetchData();
     }
-  }, [user, profile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idToken]);
 
   const onAddNote = async () => {
     const newNote = {
@@ -96,14 +102,12 @@ function App() {
     });
 
     setNotes(updatedNotesArray);
-    await fetch(
-      `${process.env.REACT_APP_POST_LAMBDA_URL}?email=${profile.email}&id=${updatedNote.id}`,
+    await callLambda(
+      `${process.env.REACT_APP_POST_LAMBDA_URL}?id=${encodeURIComponent(
+        updatedNote.id
+      )}`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Access-Token": `${user.access_token}`,
-        },
         body: JSON.stringify(updatedNote),
       }
     );
@@ -112,15 +116,11 @@ function App() {
   const onDeleteNote = async (idToDelete) => {
     const answer = window.confirm("Are you sure?");
     if (answer) {
-      await fetch(
-        `${process.env.REACT_APP_DELETE_LAMBDA_URL}?email=${profile.email}&id=${idToDelete}`,
-        {
-          method: "DELETE",
-          headers: {
-            "Content-Type": "application/json",
-            "Access-Token": `${user.access_token}`,
-          },
-        }
+      await callLambda(
+        `${process.env.REACT_APP_DELETE_LAMBDA_URL}?id=${encodeURIComponent(
+          idToDelete
+        )}`,
+        { method: "DELETE" }
       );
       setNotes(notes.filter((note) => note.id !== idToDelete));
       setActiveNote(false);
@@ -135,26 +135,16 @@ function App() {
     setSidebar((prevState) => !prevState);
   };
 
-  const logOut = () => {
-    googleLogout();
-    setProfile(null);
-    localStorage.removeItem("user");
-    setUser(null);
-    setNotes([]);
+  const onLogin = (response) => {
+    // response.credential is the Google ID token (a JWT) for this app.
+    setIdToken(response.credential);
+    localStorage.setItem("idToken", response.credential);
   };
-
-  const login = useGoogleLogin({
-    onSuccess: (response) => {
-      setUser(response);
-      localStorage.setItem("user", JSON.stringify(response));
-    },
-    onError: (error) => console.log("Login Failed:", error),
-  });
 
   return (
     <div className="app-container">
       <BrowserRouter>
-        {user ? (
+        {idToken ? (
           <>
             <Header
               profile={profile}
@@ -198,9 +188,11 @@ function App() {
           <>
             <Header logout={logOut} openSidebar={toggleSidebar} />
             <div className="google-login-container">
-              <button onClick={() => login()}>
-                Sign in to Lotion with <img src={"/logo123.png"} alt="" />
-              </button>
+              <GoogleLogin
+                onSuccess={onLogin}
+                onError={() => console.log("Login Failed")}
+                text="signin_with"
+              />
             </div>
           </>
         )}
