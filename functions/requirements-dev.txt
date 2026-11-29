@@ -1,0 +1,4 @@
+-r shared/requirements.txt
+# For running functions/tests locally (boto3 ships with the Lambda runtime).
+boto3
+cryptography
