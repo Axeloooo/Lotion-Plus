@@ -41,3 +41,9 @@ urllib3
 urllib3-1.26.15.dist-info
 
 .env
+
+# Lambda layer: vendored dependencies are installed at deploy time, only our module is tracked
+functions/shared/python/*
+!functions/shared/python/lotion_auth.py
+functions/shared-layer.zip
+__pycache__/
