@@ -1,5 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import DOMPurify from "dompurify";
 
 function NotePreview({ formatDate, activeNote, onDeleteNote }) {
   const navigate = useNavigate();
@@ -26,7 +27,9 @@ function NotePreview({ formatDate, activeNote, onDeleteNote }) {
       <div className="app-main-note-preview-container">
         <div
           className="app-main-note-preview-text"
-          dangerouslySetInnerHTML={{ __html: activeNote.body }}
+          dangerouslySetInnerHTML={{
+            __html: DOMPurify.sanitize(activeNote.body),
+          }}
         />
       </div>
     </div>
