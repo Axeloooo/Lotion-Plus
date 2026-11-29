@@ -75,3 +75,27 @@ In case you're doing the assignment as part of a group, pay attention to the fol
 - Don't send a huge number of requests to your Lambdas using automated scripts. You have 1 Million free requests, and up to 3.2 million seconds of free compute time under the [Free Tier](https://aws.amazon.com/free/)
 - Remember to enable Free Tier notifications on your account before building anything as shown in the videos on D2L
 - If you go over the Free Tier (you would have to screw it up really bad, honestly), you can create a new Free AWS account and build your infrastructure there instead. Thankfully, Terraform makes that process super easy for you
+
+## :lock: Authentication and deployment
+
+The frontend signs in with Google's "Sign in with Google" button and sends the resulting **ID token** to the Lambdas as `Authorization: Bearer <token>`. Each Lambda verifies the token with `google-auth` (signature, expiry, issuer, and that the audience is this app's OAuth client ID) and uses the email inside the verified token as the user's identity. An email in the query string is ignored. The shared check lives in [`functions/shared/python/lotion_auth.py`](functions/shared/python/lotion_auth.py) and is deployed to all three functions as a Lambda layer.
+
+Deploy the backend:
+
+1. Install the layer's dependencies as Linux wheels for the Lambda runtime (Python 3.12, x86_64):
+
+   ```bash
+   pip install -r functions/shared/requirements.txt --target functions/shared/python \
+     --platform manylinux2014_x86_64 --implementation cp --python-version 3.12 \
+     --only-binary=:all: --upgrade
+   ```
+
+2. Give Terraform the same OAuth client ID the frontend uses (`REACT_APP_GOOGLE_CLIENT_ID`):
+
+   ```bash
+   export TF_VAR_google_client_id=<your-client-id>.apps.googleusercontent.com
+   ```
+
+3. `cd terraform && terraform plan && terraform apply`
+
+Run the backend tests with `pip install -r functions/requirements-dev.txt` and `python -m unittest discover -s functions/tests -v`, and the frontend tests with `npm test`.

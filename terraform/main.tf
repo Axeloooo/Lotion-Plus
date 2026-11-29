@@ -11,12 +11,23 @@ provider "aws" {
   region = "ca-central-1"
 }
 
+variable "google_client_id" {
+  description = "OAuth client ID of the Lotion web app (same value as REACT_APP_GOOGLE_CLIENT_ID). The Lambdas only accept Google ID tokens issued to this client."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.google_client_id)) > 0
+    error_message = "google_client_id must be set."
+  }
+}
+
 locals {
   save_note_function_name   = "save-note-30151330"
   delete_note_function_name = "delete-note-30151330"
   get_notes_function_name   = "get-notes-30151330"
   handler_name              = "main.lambda_handler"
   artifact_name             = "artifact.zip"
+  runtime                   = "python3.12"
 }
 
 resource "aws_dynamodb_table" "dynamodb" {
@@ -91,6 +102,23 @@ resource "aws_iam_role_policy_attachment" "lambda_attachment" {
   policy_arn = aws_iam_policy.lambda_policy.arn
 }
 
+# Shared code and dependencies (lotion_auth.py, google-auth, requests) for all
+# three functions. Install the dependencies into functions/shared/python first:
+# see the deploy notes in the README.
+data "archive_file" "shared_layer" {
+  type        = "zip"
+  source_dir  = "../functions/shared"
+  output_path = "../functions/shared-layer.zip"
+  excludes    = ["requirements.txt"]
+}
+
+resource "aws_lambda_layer_version" "shared" {
+  layer_name          = "lotion-shared-30151330"
+  filename            = data.archive_file.shared_layer.output_path
+  source_code_hash    = data.archive_file.shared_layer.output_base64sha256
+  compatible_runtimes = [local.runtime]
+}
+
 data "archive_file" "get_notes" {
   type        = "zip"
   source_dir  = "../functions/get-notes"
@@ -116,7 +144,14 @@ resource "aws_lambda_function" "get_notes" {
   handler          = local.handler_name
   filename         = "../functions/get-notes/${local.artifact_name}"
   source_code_hash = data.archive_file.get_notes.output_base64sha256
-  runtime          = "python3.9"
+  runtime          = local.runtime
+  layers           = [aws_lambda_layer_version.shared.arn]
+
+  environment {
+    variables = {
+      GOOGLE_CLIENT_ID = var.google_client_id
+    }
+  }
 }
 
 resource "aws_lambda_function" "save_note" {
@@ -125,7 +160,14 @@ resource "aws_lambda_function" "save_note" {
   handler          = local.handler_name
   filename         = "../functions/save-note/${local.artifact_name}"
   source_code_hash = data.archive_file.save_note.output_base64sha256
-  runtime          = "python3.9"
+  runtime          = local.runtime
+  layers           = [aws_lambda_layer_version.shared.arn]
+
+  environment {
+    variables = {
+      GOOGLE_CLIENT_ID = var.google_client_id
+    }
+  }
 }
 
 resource "aws_lambda_function" "delete_note" {
@@ -134,7 +176,14 @@ resource "aws_lambda_function" "delete_note" {
   handler          = local.handler_name
   filename         = "../functions/delete-note/${local.artifact_name}"
   source_code_hash = data.archive_file.delete_note.output_base64sha256
-  runtime          = "python3.9"
+  runtime          = local.runtime
+  layers           = [aws_lambda_layer_version.shared.arn]
+
+  environment {
+    variables = {
+      GOOGLE_CLIENT_ID = var.google_client_id
+    }
+  }
 }
 
 resource "aws_lambda_function_url" "get_notes" {
@@ -145,7 +194,7 @@ resource "aws_lambda_function_url" "get_notes" {
     allow_credentials = true
     allow_origins     = ["*"]
     allow_methods     = ["GET"]
-    allow_headers     = ["*"]
+    allow_headers     = ["authorization", "content-type"]
     expose_headers    = ["keep-alive", "date"]
   }
 }
@@ -158,7 +207,7 @@ resource "aws_lambda_function_url" "save_note" {
     allow_credentials = true
     allow_origins     = ["*"]
     allow_methods     = ["POST"]
-    allow_headers     = ["*"]
+    allow_headers     = ["authorization", "content-type"]
     expose_headers    = ["keep-alive", "date"]
   }
 }
@@ -171,7 +220,7 @@ resource "aws_lambda_function_url" "delete_note" {
     allow_credentials = true
     allow_origins     = ["*"]
     allow_methods     = ["DELETE"]
-    allow_headers     = ["*"]
+    allow_headers     = ["authorization", "content-type"]
     expose_headers    = ["keep-alive", "date"]
   }
 }

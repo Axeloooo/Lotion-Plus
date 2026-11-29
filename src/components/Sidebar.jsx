@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import DOMPurify from "dompurify";
 
 function Sidebar({
   formatDate,
@@ -44,7 +45,7 @@ function Sidebar({
               <div
                 className="sidebar-note-body"
                 dangerouslySetInnerHTML={{
-                  __html: note.body && noteBodyPreview(note.body),
+                  __html: note.body && DOMPurify.sanitize(noteBodyPreview(note.body)),
                 }}
               />
             </div>
