@@ -71,7 +71,7 @@ function App() {
   useEffect(() => {
     if (idToken) {
       const fetchData = async () => {
-        const res = await callLambda(process.env.REACT_APP_GET_LAMBDA_URL);
+        const res = await callLambda(import.meta.env.REACT_APP_GET_LAMBDA_URL);
         if (res.ok) {
           setNotes(await res.json());
         }
@@ -103,7 +103,7 @@ function App() {
 
     setNotes(updatedNotesArray);
     await callLambda(
-      `${process.env.REACT_APP_POST_LAMBDA_URL}?id=${encodeURIComponent(
+      `${import.meta.env.REACT_APP_POST_LAMBDA_URL}?id=${encodeURIComponent(
         updatedNote.id
       )}`,
       {
@@ -117,7 +117,7 @@ function App() {
     const answer = window.confirm("Are you sure?");
     if (answer) {
       await callLambda(
-        `${process.env.REACT_APP_DELETE_LAMBDA_URL}?id=${encodeURIComponent(
+        `${import.meta.env.REACT_APP_DELETE_LAMBDA_URL}?id=${encodeURIComponent(
           idToDelete
         )}`,
         { method: "DELETE" }
